@@ -49,18 +49,20 @@
 
 ---
 
-## 二、各平台安装包说明（该下哪一个？）
+## 二、下载对应平台的安装包
 
-DBX 的原生后端（Sidecar）插件需要针对不同操作系统与 CPU 架构分别编译，**以下 5 个包功能完全一致**，按你运行 DBX 的电脑选择对应的那一个即可：
+DBX 的原生后端（Sidecar）插件需要针对不同操作系统与 CPU 架构分别编译，**以下 5 个包功能完全一致**，按你运行 DBX 的电脑直接点击下载对应安装包即可：
 
-| 安装包文件名 | 适用设备 / 系统 | 说明 |
+| 适用设备 / 系统 | 下载链接 | 说明 |
 | :--- | :--- | :--- |
-| `io.github.wt107.ftp-1.0.0-windows-x64.dbxp` | **Windows 10 / 11（64 位 x86_64）** | 最常见的 Windows 台式机/笔记本（含内网办公机） |
-| `io.github.wt107.ftp-1.0.0-darwin-arm64.dbxp` | **macOS Apple Silicon（M1 / M2 / M3 / M4）** | 2020 年底以后的新款 Mac |
-| `io.github.wt107.ftp-1.0.0-darwin-x64.dbxp` | **macOS Intel（x86_64）** | 早期 Intel 芯片的 Mac |
-| `io.github.wt107.ftp-1.0.0-linux-x64.dbxp` | **Linux x86_64（amd64）** | 常见 Ubuntu / Debian / CentOS 等桌面或服务器 |
-| `io.github.wt107.ftp-1.0.0-linux-arm64.dbxp` | **Linux ARM64（aarch64）** | ARM64 架构 Linux 设备或虚拟机 |
-| `SHA256SUMS.txt` | **校验文件（可选）** | 用于核对下载的 `.dbxp` 文件完整性（SHA-256） |
+| **Windows 10 / 11（64 位 x86_64）** | [下载 Windows x64 版](https://github.com/wt107/dbx-plugin-ftp/releases/download/v1.0.0/io.github.wt107.ftp-1.0.0-windows-x64.dbxp) | 最常见的 Windows 台式机/笔记本（含内网办公机） |
+| **macOS Apple Silicon（M1 / M2 / M3 / M4）** | [下载 macOS arm64 版](https://github.com/wt107/dbx-plugin-ftp/releases/download/v1.0.0/io.github.wt107.ftp-1.0.0-darwin-arm64.dbxp) | 2020 年底以后的新款 Mac |
+| **macOS Intel（x86_64）** | [下载 macOS x64 版](https://github.com/wt107/dbx-plugin-ftp/releases/download/v1.0.0/io.github.wt107.ftp-1.0.0-darwin-x64.dbxp) | 早期 Intel 芯片的 Mac |
+| **Linux x86_64（amd64）** | [下载 Linux x64 版](https://github.com/wt107/dbx-plugin-ftp/releases/download/v1.0.0/io.github.wt107.ftp-1.0.0-linux-x64.dbxp) | 常见 Ubuntu / Debian / CentOS 等桌面或服务器 |
+| **Linux ARM64（aarch64）** | [下载 Linux arm64 版](https://github.com/wt107/dbx-plugin-ftp/releases/download/v1.0.0/io.github.wt107.ftp-1.0.0-linux-arm64.dbxp) | ARM64 架构 Linux 设备或虚拟机 |
+| **SHA-256 校验文件（可选）** | [下载 SHA256SUMS.txt](https://github.com/wt107/dbx-plugin-ftp/releases/download/v1.0.0/SHA256SUMS.txt) | 用于核对下载的 `.dbxp` 文件完整性 |
+
+全部版本列表：[GitHub Releases](https://github.com/wt107/dbx-plugin-ftp/releases)
 
 > 怎么在 Windows 核对校验值？在 PowerShell 里执行：
 > ```powershell
