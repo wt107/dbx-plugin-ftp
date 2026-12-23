@@ -1,0 +1,13 @@
+{
+  "name": "FTP / FTPS",
+  "description": "Cross-platform FTP and FTPS file manager plugin for DBX.",
+  "icon": "assets/plugin.svg",
+  "license": "Apache-2.0",
+  "releaseNotes": "Initial release.",
+  "localizations": {
+    "zh-CN": {
+      "name": "FTP / FTPS",
+      "description": "Cross-platform FTP and FTPS file manager plugin for DBX."
+    }
+  }
+}

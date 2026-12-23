@@ -1,0 +1,7 @@
+dist/
+bin/
+*.dbxp
+*.artifact.json
+*.exe
+.DS_Store
+Thumbs.db

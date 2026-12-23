@@ -1,0 +1,1715 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FTP / FTPS 双栏文件管理</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: Canvas;
+        --fg: CanvasText;
+        --card: color-mix(in srgb, Canvas 96%, CanvasText 4%);
+        --border: color-mix(in srgb, CanvasText 14%, transparent);
+        --muted: color-mix(in srgb, CanvasText 58%, transparent);
+        --hover: color-mix(in srgb, CanvasText 6%, transparent);
+        --sel: color-mix(in srgb, #2563eb 12%, transparent);
+        --accent: #2563eb;
+        --accent-fg: #ffffff;
+        --danger: #dc2626;
+        --ok: #16a34a;
+        --warn: #d97706;
+        --radius: 7px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+        font-size: 13px;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
+      body { display: flex; flex-direction: column; overflow: hidden; }
+
+      .topbar {
+        display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+        padding: 7px 10px; border-bottom: 1px solid var(--border); background: var(--card);
+      }
+      .title { font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+      .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+      .dot.ok { background: var(--ok); }
+      .dot.err { background: var(--danger); }
+      .badge {
+        font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+        border: 1px solid var(--border); background: var(--bg);
+      }
+      .badge.secure { border-color: color-mix(in srgb, var(--ok) 45%, transparent); color: var(--ok); }
+      .badge.plain { border-color: color-mix(in srgb, var(--warn) 45%, transparent); color: var(--warn); }
+      .badge.err-count { background: var(--danger); border-color: var(--danger); color: #fff; padding: 0 5px; font-size: 10px; }
+      .meta { color: var(--muted); font-size: 12px; }
+      .spacer { flex: 1; }
+
+      .dual { display: flex; flex: 1; overflow: hidden; min-height: 0; }
+      .pane { display: flex; flex-direction: column; overflow: hidden; min-width: 260px; }
+      #localPane { flex: 0 0 46%; }
+      #remotePane { flex: 1; }
+      .splitter {
+        width: 5px; flex: 0 0 5px; cursor: col-resize;
+        background: var(--border); transition: background 0.15s;
+      }
+      .splitter:hover, .splitter.dragging { background: var(--accent); }
+      .pane-head {
+        display: flex; align-items: center; gap: 6px; padding: 5px 10px;
+        background: var(--card); border-bottom: 1px solid var(--border); font-weight: 600; font-size: 12px;
+      }
+      .pane-bar {
+        display: flex; align-items: center; gap: 4px; padding: 5px 8px;
+        border-bottom: 1px solid var(--border); flex-wrap: wrap;
+      }
+      .path-in {
+        flex: 1; min-width: 110px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px;
+      }
+      .breadcrumbs {
+        display: flex; align-items: center; gap: 2px; padding: 3px 10px;
+        border-bottom: 1px solid var(--border); font-size: 12px; overflow-x: auto; white-space: nowrap;
+      }
+      .crumb { color: var(--accent); cursor: pointer; padding: 1px 3px; border-radius: 4px; }
+      .crumb:hover { background: var(--hover); }
+      .crumb.active { color: var(--fg); font-weight: 600; cursor: default; }
+      .sep { color: var(--muted); }
+
+      .list-wrap { flex: 1; overflow: auto; position: relative; }
+      .list-wrap.dragover::after {
+        content: "释放以上传（单文件 ≤ 5MB，遵循冲突策略；大文件请用左侧本地栏直传）";
+        position: absolute; inset: 8px; display: grid; place-items: center; text-align: center; padding: 12px;
+        border: 2px dashed var(--accent); border-radius: 10px;
+        background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+        color: var(--accent); font-weight: 700; pointer-events: none; z-index: 5;
+      }
+      table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; }
+      thead th {
+        position: sticky; top: 0; background: var(--card); z-index: 1;
+        text-align: left; font-weight: 600; color: var(--muted);
+        padding: 5px 6px; border-bottom: 1px solid var(--border); user-select: none;
+      }
+      thead th.sortable { cursor: pointer; }
+      tbody tr { border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+      tbody tr:hover { background: var(--hover); }
+      tbody tr.selected { background: var(--sel); }
+      td { padding: 4px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .name-cell { display: flex; align-items: center; gap: 5px; }
+      .name-link { cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
+      .name-link:hover { color: var(--accent); text-decoration: underline; }
+      .actions { display: flex; gap: 3px; justify-content: flex-end; }
+      .empty { padding: 28px 14px; text-align: center; color: var(--muted); line-height: 1.6; font-size: 12px; }
+      .icon { width: 14px; height: 14px; flex-shrink: 0; }
+
+      .drawer { border-top: 1px solid var(--border); background: var(--card); display: flex; flex-direction: column; max-height: 195px; }
+      .drawer-head { display: flex; align-items: center; gap: 7px; padding: 4px 10px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; }
+      .drawer-body { overflow: auto; padding: 5px 10px; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .log-item { display: flex; gap: 8px; padding: 2px 0; border-bottom: 1px dashed color-mix(in srgb, var(--border) 50%, transparent); }
+      .st-ok { color: var(--ok); font-weight: 600; }
+      .st-skipped { color: var(--warn); font-weight: 600; }
+      .st-error { color: var(--danger); font-weight: 600; }
+      .lg-msg { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+      .q-item { display: grid; grid-template-columns: 56px 1fr 130px 115px 60px; gap: 8px; align-items: center; padding: 3px 0; border-bottom: 1px dashed color-mix(in srgb, var(--border) 50%, transparent); }
+      .pbar { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; }
+      .pbar > div { height: 100%; background: var(--accent); transition: width 0.15s; }
+      .pbar.ok > div { background: var(--ok); }
+      .pbar.err > div { background: var(--danger); }
+
+      .statusbar {
+        display: flex; align-items: center; gap: 10px;
+        padding: 4px 10px; border-top: 1px solid var(--border); background: var(--card); font-size: 12px; color: var(--muted);
+      }
+      .statusbar .msg { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .statusbar .msg.err { color: var(--danger); }
+      .statusbar .msg.ok { color: var(--ok); }
+
+      input[type="text"], textarea, select {
+        background: var(--bg); color: var(--fg); border: 1px solid var(--border);
+        border-radius: var(--radius); padding: 3px 6px; font: inherit; outline: none;
+      }
+      input:focus, textarea:focus, select:focus { border-color: var(--accent); }
+      button {
+        border: 1px solid var(--border); background: var(--card); color: var(--fg);
+        border-radius: var(--radius); padding: 3px 7px; font: inherit; cursor: pointer;
+        display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12px;
+      }
+      button:hover:not(:disabled) { background: var(--hover); }
+      button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+      button.danger { color: var(--danger); }
+      button.xs { padding: 1px 5px; font-size: 11px; }
+      button:disabled { opacity: 0.48; cursor: not-allowed; }
+      label.chk { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+
+      dialog {
+        width: min(720px, 95vw); border: 1px solid var(--border); border-radius: 12px;
+        background: var(--bg); color: var(--fg); padding: 0; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.28);
+      }
+      dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+      .dlg-head { display: flex; align-items: center; justify-content: space-between; padding: 9px 14px; border-bottom: 1px solid var(--border); font-weight: 600; gap: 8px; }
+      .dlg-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+      .dlg-body textarea { width: 100%; min-height: 280px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; resize: vertical; }
+      .dlg-foot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--border); background: var(--card); }
+      .tabs { display: flex; gap: 6px; }
+      .tab { padding: 3px 10px; border-radius: 6px; font-size: 12px; cursor: pointer; border: 1px solid transparent; }
+      .tab.active { background: var(--bg); border-color: var(--border); font-weight: 600; }
+      .rule-grid { display: grid; grid-template-columns: 22px 100px 72px 72px 1fr 1fr 94px 66px 52px 34px; gap: 4px; align-items: center; }
+      .rule-head { font-size: 11px; color: var(--muted); font-weight: 600; padding-bottom: 2px; border-bottom: 1px solid var(--border); }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="title">
+        <span class="dot" id="connDot"></span>
+        <span>FTP / FTPS</span>
+      </div>
+      <span class="badge" id="protoBadge">-</span>
+      <span class="badge" id="encBadge">-</span>
+      <span class="meta" id="hostMeta"></span>
+      <span class="spacer"></span>
+      <span class="meta">同名冲突:</span>
+      <select id="conflictSel" style="font-size:12px">
+        <option value="overwrite">覆盖</option>
+        <option value="skip">跳过</option>
+        <option value="rename">自动重命名</option>
+        <option value="newer">较新覆盖</option>
+        <option value="diff_size">大小不同覆盖</option>
+      </select>
+      <button id="dispatchBtn" type="button" class="primary">批量分发</button>
+      <button id="diagBtn" type="button">诊断/报文</button>
+      <button id="forgetProtoBtn" type="button">重测协议</button>
+      <button id="toggleQueueBtn" type="button">传输队列 <span id="queueBadge" class="meta"></span></button>
+      <button id="toggleLogsBtn" type="button">操作日志 <span id="errBadge" class="badge err-count" hidden>0</span></button>
+    </header>
+
+    <div class="dual" id="dualWrap">
+      <!-- Left Pane: Local Computer -->
+      <section class="pane" id="localPane">
+        <div class="pane-head">
+          <span>本地电脑</span>
+          <button id="localBatchUpBtn" type="button" class="xs primary" hidden>上传选中 (0)</button>
+          <button id="localBatchDelBtn" type="button" class="xs danger" hidden>删除选中</button>
+          <span class="spacer"></span>
+          <span class="meta" id="localCount"></span>
+        </div>
+        <div class="pane-bar">
+          <select id="localDriveSel" style="font-size:12px;max-width:96px"></select>
+          <button id="localBackBtn" type="button" class="xs" title="后退">←</button>
+          <button id="localFwdBtn" type="button" class="xs" title="前进">→</button>
+          <button id="localUpBtn" type="button" class="xs">上级</button>
+          <button id="localHomeBtn" type="button" class="xs">主目录</button>
+          <button id="localBookmarkBtn" type="button" class="xs" title="收藏/切换本地常用目录">★</button>
+          <input id="localPathIn" class="path-in" type="text" spellcheck="false" />
+          <button id="localGoBtn" type="button" class="xs">跳转</button>
+          <input id="localFilterIn" type="text" placeholder="筛选…" style="width:76px;font-size:12px" />
+          <label class="chk"><input id="localHiddenChk" type="checkbox" /> <span>隐藏</span></label>
+          <button id="localMkdirBtn" type="button" class="xs">新建</button>
+          <button id="localRefreshBtn" type="button" class="xs">刷新</button>
+        </div>
+        <nav class="breadcrumbs" id="localBreadcrumbs"></nav>
+        <div class="list-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:26px"><input id="localChkAll" type="checkbox" /></th>
+                <th id="lThName" class="sortable" style="width:38%">名称</th>
+                <th id="lThSize" class="sortable" style="width:13%">大小</th>
+                <th id="lThTime" class="sortable" style="width:21%">修改时间</th>
+                <th style="width:28%;text-align:right">操作</th>
+              </tr>
+            </thead>
+            <tbody id="localBody"></tbody>
+          </table>
+          <div class="empty" id="localEmpty" hidden></div>
+        </div>
+      </section>
+
+      <div class="splitter" id="splitter" title="拖动调整左右栏宽度"></div>
+
+      <!-- Right Pane: Remote FTP / FTPS -->
+      <section class="pane" id="remotePane">
+        <div class="pane-head">
+          <span>远程 FTP / FTPS</span>
+          <button id="remoteBatchDlBtn" type="button" class="xs primary" hidden>下载选中 (0)</button>
+          <button id="remoteBatchDelBtn" type="button" class="xs danger" hidden>删除选中</button>
+          <span class="spacer"></span>
+          <span class="meta" id="remoteCount"></span>
+        </div>
+        <div class="pane-bar">
+          <button id="backBtn" type="button" class="xs" title="后退">←</button>
+          <button id="fwdBtn" type="button" class="xs" title="前进">→</button>
+          <button id="homeBtn" type="button" class="xs">主目录</button>
+          <button id="upBtn" type="button" class="xs">上级</button>
+          <button id="remoteBookmarkBtn" type="button" class="xs" title="收藏/切换远程常用目录">★</button>
+          <input id="pathInput" class="path-in" type="text" value="/" spellcheck="false" />
+          <button id="goBtn" type="button" class="xs">跳转</button>
+          <input id="filterInput" type="text" placeholder="筛选…" style="width:76px;font-size:12px" />
+          <label class="chk"><input id="hiddenChk" type="checkbox" /> <span>隐藏</span></label>
+          <button id="mkdirBtn" type="button" class="xs">新建</button>
+          <button id="uploadBtn" type="button" class="xs" title="单文件上限 5MB，大文件请用左侧本地栏直传">选文件(≤5M)</button>
+          <button id="refreshBtn" type="button" class="xs">刷新</button>
+          <input id="fileInput" type="file" multiple hidden />
+        </div>
+        <nav class="breadcrumbs" id="breadcrumbs"></nav>
+        <div class="list-wrap" id="dropZone">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:26px"><input id="remoteChkAll" type="checkbox" /></th>
+                <th id="thName" class="sortable" style="width:36%">名称</th>
+                <th id="thSize" class="sortable" style="width:12%">大小</th>
+                <th id="thTime" class="sortable" style="width:20%">修改时间</th>
+                <th style="width:32%;text-align:right">操作</th>
+              </tr>
+            </thead>
+            <tbody id="tbody"></tbody>
+          </table>
+          <div class="empty" id="emptyState" hidden></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Transfer Queue Drawer -->
+    <section class="drawer" id="queueDrawer" hidden>
+      <div class="drawer-head">
+        <span>传输队列</span>
+        <span class="meta" id="queueSummary"></span>
+        <span class="spacer"></span>
+        <button id="retryFailedBtn" type="button" class="xs">重试失败</button>
+        <button id="clearDoneQueueBtn" type="button" class="xs">清理已完成</button>
+      </div>
+      <div class="drawer-body" id="queueBody"></div>
+    </section>
+
+    <!-- Logs Drawer -->
+    <section class="drawer" id="logsDrawer" hidden>
+      <div class="drawer-head">
+        <span>操作日志</span>
+        <label class="chk"><input id="logsOnlyErrChk" type="checkbox" /> <span>仅看失败</span></label>
+        <span class="spacer"></span>
+        <button id="copyLogsBtn" type="button" class="xs">复制日志</button>
+        <button id="refreshLogsBtn" type="button" class="xs">刷新</button>
+        <button id="clearLogsBtn" type="button" class="xs danger">清空</button>
+      </div>
+      <div class="drawer-body" id="logsBody"></div>
+    </section>
+
+    <footer class="statusbar">
+      <span class="msg" id="statusMsg">就绪</span>
+      <span class="meta">F5 刷新 · F2 改名 · Del 删除 · 左侧本地直传无大小限制</span>
+    </footer>
+
+    <!-- Text Editor Dialog -->
+    <dialog id="editorDlg">
+      <div class="dlg-head">
+        <span id="editorTitle" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:65%"></span>
+        <div style="display:flex;align-items:center;gap:6px">
+          <select id="editorEnc" style="font-size:12px">
+            <option value="auto">Auto</option>
+            <option value="utf-8">UTF-8</option>
+            <option value="gbk">GBK</option>
+            <option value="gb18030">GB18030</option>
+          </select>
+          <button id="editorClose" type="button" class="xs">✕</button>
+        </div>
+      </div>
+      <div class="dlg-body">
+        <div class="meta" id="editorNote" hidden></div>
+        <textarea id="editorArea" spellcheck="false"></textarea>
+      </div>
+      <div class="dlg-foot">
+        <button id="editorCancel" type="button">取消</button>
+        <button id="editorSave" type="button" class="primary">保存</button>
+      </div>
+    </dialog>
+
+    <!-- Input Dialog -->
+    <dialog id="inputDlg" style="width:min(420px,92vw)">
+      <div class="dlg-head">
+        <span id="inputTitle"></span>
+        <button id="inputClose" type="button" class="xs">✕</button>
+      </div>
+      <div class="dlg-body"><input id="inputField" type="text" spellcheck="false" /></div>
+      <div class="dlg-foot">
+        <button id="inputCancel" type="button">取消</button>
+        <button id="inputOk" type="button" class="primary">确定</button>
+      </div>
+    </dialog>
+
+    <!-- Confirm / Notice Dialog -->
+    <dialog id="confirmDlg" style="width:min(460px,92vw)">
+      <div class="dlg-head">
+        <span id="confirmTitle">确认操作</span>
+        <button id="confirmClose" type="button" class="xs">✕</button>
+      </div>
+      <div class="dlg-body"><div id="confirmText" style="line-height:1.6;word-break:break-all"></div></div>
+      <div class="dlg-foot">
+        <button id="confirmCancel" type="button">取消</button>
+        <button id="confirmOk" type="button" class="danger">确定</button>
+      </div>
+    </dialog>
+
+    <!-- Bookmarks Dialog -->
+    <dialog id="bmDlg" style="width:min(480px,92vw)">
+      <div class="dlg-head">
+        <span id="bmTitle">常用目录书签</span>
+        <button id="bmClose" type="button" class="xs">✕</button>
+      </div>
+      <div class="dlg-body">
+        <div style="display:flex;gap:6px">
+          <button id="bmAddCurBtn" type="button" class="primary">+ 收藏当前目录</button>
+        </div>
+        <div id="bmList" style="display:flex;flex-direction:column;gap:5px;max-height:260px;overflow:auto"></div>
+      </div>
+      <div class="dlg-foot"><button id="bmOkBtn" type="button">关闭</button></div>
+    </dialog>
+
+    <!-- Batch Dispatch Dialog -->
+    <dialog id="dispatchDlg" style="width:min(1040px,96vw)">
+      <div class="dlg-head">
+        <span>批量分发（按顺序首条命中生效）</span>
+        <button id="dispatchClose" type="button" class="xs">✕</button>
+      </div>
+      <div class="dlg-body" style="max-height:72vh;overflow:auto">
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          <input id="dispatchLocalDir" type="text" style="flex:1;min-width:220px" placeholder="本地源文件夹" spellcheck="false" />
+          <button id="dispatchUseLeftBtn" type="button">使用左侧本地目录</button>
+          <label class="chk"><input id="dispatchArchive" type="checkbox" /> <span>成功后移至 _sent</span></label>
+          <button id="dispatchAddRuleBtn" type="button">+ 添加规则</button>
+          <button id="dispatchSaveBtn" type="button">保存规则</button>
+        </div>
+        <div style="overflow-x:auto">
+          <div style="min-width:860px;display:flex;flex-direction:column;gap:5px">
+            <div class="rule-grid rule-head">
+              <div>启</div><div>规则名</div><div>范围</div><div>方式</div><div>关键字/模式</div><div>远程目录</div><div>冲突策略</div><div>保留子目录</div><div>排序</div><div>删</div>
+            </div>
+            <div id="dispatchRulesWrap" style="display:flex;flex-direction:column;gap:5px"></div>
+          </div>
+        </div>
+        <div id="dispatchPreviewMeta" class="meta"></div>
+        <div id="dispatchPreviewWrap" style="max-height:220px;overflow:auto;border:1px solid var(--border);border-radius:8px" hidden>
+          <table>
+            <thead>
+              <tr>
+                <th style="width:32%">本地文件</th>
+                <th style="width:15%">命中规则</th>
+                <th style="width:35%">目标远程路径</th>
+                <th style="width:18%">状态</th>
+              </tr>
+            </thead>
+            <tbody id="dispatchPreviewBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="dlg-foot">
+        <button id="dispatchCopySumBtn" type="button">复制结果</button>
+        <span class="spacer"></span>
+        <button id="dispatchPreviewBtn" type="button">预览匹配</button>
+        <button id="dispatchRunBtn" type="button" class="primary">执行批量分发</button>
+      </div>
+    </dialog>
+
+    <!-- Diagnose + Raw FTP Log Dialog -->
+    <dialog id="diagDlg" style="width:min(760px,95vw)">
+      <div class="dlg-head">
+        <div class="tabs">
+          <button type="button" class="tab active" id="tabDiagBtn">连接诊断</button>
+          <button type="button" class="tab" id="tabRawBtn">原始 FTP 报文</button>
+        </div>
+        <button id="diagClose" type="button" class="xs">✕</button>
+      </div>
+      <div class="dlg-body"><textarea id="diagOutput" readonly></textarea></div>
+      <div class="dlg-foot">
+        <button id="diagRefreshBtn" type="button">刷新</button>
+        <button id="diagCopyBtn" type="button">复制内容</button>
+        <button id="diagOkBtn" type="button" class="primary">关闭</button>
+      </div>
+    </dialog>
+
+    <script>
+      const FOLDER_SVG = `<svg class="icon" viewBox="0 0 24 24" fill="currentColor" style="color:#eab308"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>`;
+      const FILE_SVG = `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="opacity:.7"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>`;
+      const BINARY_EXTS = new Set(["xlsx","xls","xlsm","csv","pdf","doc","docx","ppt","pptx","zip","7z","rar","tar","gz","png","jpg","jpeg","gif","bmp","webp","exe","dll","msi","db","sqlite","sqlite3","mp3","mp4","avi"]);
+      const MAX_INLINE_BYTES = 5 * 1024 * 1024;
+      const PREFS_KEY = "dbx-plugin-ftp.prefs.v2";
+
+      const state = {
+        connectionId: "",
+        localDefaultDir: "",
+        localCwd: "",
+        localParent: "",
+        localEntries: [],
+        localSelected: new Set(),
+        localSortKey: "name",
+        localSortAsc: true,
+        localHistory: [],
+        localHistIdx: -1,
+        homeDir: "/",
+        cwd: "/",
+        entries: [],
+        remoteSelected: new Set(),
+        lastDiag: "",
+        editingPath: "",
+        sortKey: "name",
+        sortAsc: true,
+        remoteHistory: [],
+        remoteHistIdx: -1,
+        bookmarks: [],
+        logsCache: [],
+        unreadErrors: 0,
+        queue: [],
+        queueRunning: false,
+        diagTab: "diag",
+        lastDispatchSum: null
+      };
+
+      const $ = (id) => document.getElementById(id);
+
+      function loadPrefs() {
+        try { return JSON.parse(localStorage.getItem(PREFS_KEY) || "{}"); } catch { return {}; }
+      }
+      function savePrefs(patch) {
+        try { localStorage.setItem(PREFS_KEY, JSON.stringify({ ...loadPrefs(), ...patch })); } catch {}
+      }
+      function setStatus(msg, kind = "") {
+        const el = $("statusMsg");
+        el.textContent = msg;
+        el.className = "msg" + (kind ? ` ${kind}` : "");
+      }
+      function fmtBytes(n) {
+        if (n == null || isNaN(n) || n < 0) return "-";
+        if (n < 1024) return `${n} B`;
+        const units = ["KB", "MB", "GB", "TB"];
+        let v = n / 1024, i = 0;
+        while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+        return `${v.toFixed(v >= 100 ? 0 : 1)} ${units[i]}`;
+      }
+      function fmtTime(iso) {
+        if (!iso) return "-";
+        try { return new Date(iso).toLocaleString(); } catch { return iso; }
+      }
+      function fileExt(name) {
+        const i = String(name || "").lastIndexOf(".");
+        return i >= 0 ? name.slice(i + 1).toLowerCase() : "";
+      }
+      function isValidName(name) {
+        return Boolean(name) && !/[\\/]/.test(name) && name !== "." && name !== "..";
+      }
+      function joinRemote(dir, name) {
+        const cleanDir = dir === "/" ? "" : dir.replace(/\/+$/, "");
+        return `${cleanDir}/${name}`.replace(/\/+/g, "/");
+      }
+      function joinLocal(dir, name) {
+        if (/^[A-Za-z]:$/.test(dir)) dir += "\\";
+        const sep = dir.includes("\\") ? "\\" : "/";
+        return dir.endsWith(sep) ? dir + name : dir + sep + name;
+      }
+      function parentRemote(dir) {
+        if (!dir || dir === "/") return "/";
+        const idx = dir.replace(/\/+$/, "").lastIndexOf("/");
+        return idx <= 0 ? "/" : dir.slice(0, idx);
+      }
+      function parentLocal(dir) {
+        if (!dir) return "";
+        const norm = dir.replace(/[\\/]+$/, "");
+        if (/^[A-Za-z]:$/.test(norm)) return norm + "\\";
+        const i = Math.max(norm.lastIndexOf("\\"), norm.lastIndexOf("/"));
+        if (i < 0) return dir;
+        if (i === 0) return "/";
+        const p = norm.slice(0, i);
+        return /^[A-Za-z]:$/.test(p) ? p + "\\" : p;
+      }
+      async function invoke(method, params) {
+        return window.dbxPlugin.invoke(method, { connectionId: state.connectionId, ...params });
+      }
+      function bumpErrorBadge(count = 1) {
+        if (!$("logsDrawer").hidden) return;
+        state.unreadErrors += count;
+        const b = $("errBadge");
+        b.hidden = state.unreadErrors === 0;
+        b.textContent = String(state.unreadErrors);
+      }
+      function askInput(title, defaultValue = "") {
+        return new Promise((resolve) => {
+          $("inputTitle").textContent = title;
+          $("inputField").value = defaultValue;
+          const finish = (val) => {
+            $("inputDlg").close();
+            $("inputOk").onclick = $("inputCancel").onclick = $("inputClose").onclick = $("inputField").onkeydown = null;
+            resolve(val);
+          };
+          $("inputOk").onclick = () => finish($("inputField").value.trim());
+          $("inputCancel").onclick = $("inputClose").onclick = () => finish(null);
+          $("inputField").onkeydown = (e) => { if (e.key === "Enter") finish($("inputField").value.trim()); };
+          $("inputDlg").showModal();
+          setTimeout(() => { $("inputField").focus(); $("inputField").select(); }, 0);
+        });
+      }
+      function askConfirm(message, okLabel = "确定", isDanger = true, title = "确认操作") {
+        return new Promise((resolve) => {
+          $("confirmTitle").textContent = title;
+          $("confirmText").textContent = message;
+          $("confirmOk").textContent = okLabel;
+          $("confirmOk").className = isDanger ? "danger" : "primary";
+          $("confirmCancel").hidden = false;
+          const finish = (ok) => {
+            $("confirmDlg").close();
+            $("confirmOk").onclick = $("confirmCancel").onclick = $("confirmClose").onclick = null;
+            resolve(ok);
+          };
+          $("confirmOk").onclick = () => finish(true);
+          $("confirmCancel").onclick = $("confirmClose").onclick = () => finish(false);
+          $("confirmDlg").showModal();
+        });
+      }
+      function showNotice(title, message) {
+        return new Promise((resolve) => {
+          $("confirmTitle").textContent = title;
+          $("confirmText").textContent = message;
+          $("confirmOk").textContent = "知道了";
+          $("confirmOk").className = "primary";
+          $("confirmCancel").hidden = true;
+          const finish = () => {
+            $("confirmDlg").close();
+            $("confirmCancel").hidden = false;
+            $("confirmOk").onclick = $("confirmClose").onclick = null;
+            resolve();
+          };
+          $("confirmOk").onclick = $("confirmClose").onclick = finish;
+          $("confirmDlg").showModal();
+        });
+      }
+
+      // ---- Transfer Queue ----
+      function updateQueueBadge() {
+        const pending = state.queue.filter((t) => t.status === "pending" || t.status === "running").length;
+        const failed = state.queue.filter((t) => t.status === "error").length;
+        $("queueBadge").textContent = pending ? `(${pending})` : failed ? `(失败${failed})` : "";
+        $("queueSummary").textContent = `总计 ${state.queue.length} · 进行/待传 ${pending} · 失败 ${failed}`;
+      }
+      function renderQueue() {
+        updateQueueBadge();
+        const body = $("queueBody");
+        body.innerHTML = "";
+        if (!state.queue.length) { body.textContent = "队列为空"; return; }
+        state.queue.slice().reverse().forEach((t) => {
+          const row = document.createElement("div");
+          row.className = "q-item";
+          const dir = document.createElement("span");
+          dir.textContent = t.kind === "upload" || t.kind === "uploadDir" ? "上传" : "下载";
+          dir.className = t.status === "error" ? "st-error" : t.status === "ok" ? "st-ok" : t.status === "skipped" ? "st-skipped" : "";
+          const name = document.createElement("span");
+          name.textContent = t.label;
+          name.title = t.err || t.label;
+          name.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+          const pb = document.createElement("div");
+          pb.className = "pbar" + (t.status === "ok" ? " ok" : t.status === "error" ? " err" : "");
+          const fill = document.createElement("div");
+          fill.style.width = `${t.status === "ok" ? 100 : (t.pct || 0)}%`;
+          pb.appendChild(fill);
+          const stat = document.createElement("span");
+          stat.className = "meta";
+          if (t.status === "running") stat.textContent = `${t.pct || 0}% ${t.speedText || ""}`;
+          else if (t.status === "ok") stat.textContent = "完成";
+          else if (t.status === "skipped") stat.textContent = "已跳过";
+          else if (t.status === "canceled") stat.textContent = "已取消";
+          else if (t.status === "error") stat.textContent = "失败";
+          else stat.textContent = "等待中";
+          const act = document.createElement("button");
+          act.className = "xs";
+          if (t.status === "running" || t.status === "pending") {
+            act.textContent = "取消";
+            act.onclick = async () => {
+              t.canceled = true;
+              if (t.status === "running") {
+                try { await invoke("ftp/cancel", { transferId: t.id }); } catch {}
+              } else {
+                t.status = "canceled";
+                renderQueue();
+              }
+            };
+          } else {
+            act.textContent = "详情";
+            act.disabled = !t.err;
+            act.onclick = () => showNotice("传输详情", t.err || "无");
+          }
+          row.append(dir, name, pb, stat, act);
+          body.appendChild(row);
+        });
+      }
+      function enqueueTransfer(task) {
+        const item = {
+          id: `tr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          status: "pending", pct: 0, written: 0, total: 0, startedAt: 0, speedText: "", err: "",
+          ...task
+        };
+        state.queue.push(item);
+        $("queueDrawer").hidden = false;
+        renderQueue();
+        processQueue();
+      }
+      async function processQueue() {
+        if (state.queueRunning) return;
+        state.queueRunning = true;
+        let touchedRemote = false, touchedLocal = false;
+        try {
+          while (true) {
+            const t = state.queue.find((x) => x.status === "pending");
+            if (!t) break;
+            if (t.canceled) { t.status = "canceled"; renderQueue(); continue; }
+            t.status = "running";
+            t.startedAt = performance.now();
+            renderQueue();
+            setStatus(`正在${t.kind.startsWith("upload") ? "上传" : "下载"}：${t.label}…`);
+            try {
+              if (t.kind === "upload") {
+                const res = await invoke("ftp/uploadFile", { localPath: t.localPath, remotePath: t.remotePath, conflict: t.conflict, transferId: t.id });
+                t.status = res.skipped ? "skipped" : "ok";
+                touchedRemote = true;
+              } else if (t.kind === "download") {
+                const res = await invoke("ftp/downloadFile", { remotePath: t.remotePath, localPath: t.localPath, conflict: t.conflict, transferId: t.id });
+                t.status = res.skipped ? "skipped" : "ok";
+                touchedLocal = true;
+              } else if (t.kind === "uploadDir") {
+                const res = await invoke("ftp/uploadDir", { localDir: t.localPath, remoteDir: t.remotePath, conflict: t.conflict, transferId: t.id });
+                touchedRemote = true;
+                if (res.failed > 0) { t.status = "error"; t.err = (res.errors || []).join("\n"); bumpErrorBadge(); }
+                else t.status = "ok";
+              } else if (t.kind === "downloadDir") {
+                const res = await invoke("ftp/downloadDir", { remoteDir: t.remotePath, localDir: t.localPath, conflict: t.conflict, transferId: t.id });
+                touchedLocal = true;
+                if (res.failed > 0) { t.status = "error"; t.err = (res.errors || []).join("\n"); bumpErrorBadge(); }
+                else t.status = "ok";
+              }
+            } catch (err) {
+              const msg = err.message || String(err);
+              if (msg.includes("context canceled") || t.canceled) {
+                t.status = "canceled";
+                t.err = "用户已取消";
+              } else {
+                t.status = "error";
+                t.err = msg;
+                bumpErrorBadge();
+                if (msg.includes(".part")) showNotice("下载完成但目标文件被占用", msg);
+              }
+            }
+            renderQueue();
+          }
+          if (touchedRemote && state.cwd) await loadDir(state.cwd, false);
+          if (touchedLocal && state.localCwd) await loadLocalDir(state.localCwd, false);
+          if (!$("logsDrawer").hidden) await loadLogs();
+          const failed = state.queue.filter((x) => x.status === "error").length;
+          setStatus(failed ? `队列已处理，有 ${failed} 项失败` : "队列传输完成", failed ? "err" : "ok");
+        } finally {
+          state.queueRunning = false;
+        }
+      }
+
+      // ---- Left Pane: Local Computer ----
+      async function loadLocalDrives() {
+        try {
+          const res = await invoke("local/drives", {});
+          const drives = Array.isArray(res.drives) ? res.drives : [];
+          state.localDefaultDir = res.defaultDir || drives[0] || "";
+          const sel = $("localDriveSel");
+          sel.innerHTML = "";
+          drives.forEach((d) => {
+            const o = document.createElement("option"); o.value = d; o.textContent = d; sel.appendChild(o);
+          });
+          const savedDir = loadPrefs().lastLocalDir;
+          if (savedDir) {
+            try { await loadLocalDir(savedDir); return; } catch {}
+          }
+          await loadLocalDir(state.localDefaultDir);
+        } catch (err) {
+          $("localEmpty").hidden = false;
+          $("localEmpty").textContent = "无法读取本地目录: " + (err.message || String(err));
+        }
+      }
+      function renderLocalBreadcrumbs() {
+        const nav = $("localBreadcrumbs");
+        nav.innerHTML = "";
+        if (!state.localCwd) return;
+        const isWin = state.localCwd.includes("\\");
+        const sep = isWin ? "\\" : "/";
+        const parts = state.localCwd.split(/[\\/]+/).filter(Boolean);
+        let acc = isWin ? "" : "/";
+        if (!isWin) {
+          const r = document.createElement("span");
+          r.className = "crumb" + (!parts.length ? " active" : "");
+          r.textContent = "/";
+          r.onclick = () => loadLocalDir("/");
+          nav.appendChild(r);
+        }
+        parts.forEach((p, idx) => {
+          if (idx > 0 || !isWin) {
+            const s = document.createElement("span"); s.className = "sep"; s.textContent = sep; nav.appendChild(s);
+          }
+          acc = isWin ? (acc ? acc + "\\" + p : p + "\\") : (acc === "/" ? "/" + p : acc + "/" + p);
+          const target = acc;
+          const el = document.createElement("span");
+          const isLast = idx === parts.length - 1;
+          el.className = "crumb" + (isLast ? " active" : "");
+          el.textContent = p;
+          if (!isLast) el.onclick = () => loadLocalDir(target);
+          nav.appendChild(el);
+        });
+      }
+      async function loadLocalDir(path, pushHistory = true) {
+        try {
+          const res = await invoke("local/list", { path });
+          state.localCwd = res.path || path;
+          state.localParent = res.parent || parentLocal(state.localCwd);
+          state.localEntries = Array.isArray(res.entries) ? res.entries : [];
+          state.localSelected.clear();
+          $("localChkAll").checked = false;
+          $("localPathIn").value = state.localCwd;
+          savePrefs({ lastLocalDir: state.localCwd });
+          if (pushHistory && state.localHistory[state.localHistIdx] !== state.localCwd) {
+            state.localHistory = state.localHistory.slice(0, state.localHistIdx + 1);
+            state.localHistory.push(state.localCwd);
+            state.localHistIdx = state.localHistory.length - 1;
+          }
+          $("localBackBtn").disabled = state.localHistIdx <= 0;
+          $("localFwdBtn").disabled = state.localHistIdx >= state.localHistory.length - 1;
+          const sel = $("localDriveSel");
+          for (const opt of sel.options) {
+            if (state.localCwd.toLowerCase().startsWith(opt.value.toLowerCase())) { sel.value = opt.value; break; }
+          }
+          renderLocalBreadcrumbs();
+          renderLocalList();
+        } catch (err) {
+          state.localEntries = [];
+          state.localSelected.clear();
+          $("localCount").textContent = "0 项";
+          $("localBody").innerHTML = "";
+          $("localEmpty").hidden = false;
+          $("localEmpty").textContent = err.message || String(err);
+          updateLocalBatchButtons();
+        }
+      }
+      function updateLocalBatchButtons() {
+        const n = state.localSelected.size;
+        $("localBatchUpBtn").hidden = n === 0;
+        $("localBatchDelBtn").hidden = n === 0;
+        $("localBatchUpBtn").textContent = `上传选中 (${n})`;
+      }
+      function renderLocalHeaders() {
+        const arrow = (k) => state.localSortKey === k ? (state.localSortAsc ? " ▲" : " ▼") : "";
+        $("lThName").textContent = "名称" + arrow("name");
+        $("lThSize").textContent = "大小" + arrow("size");
+        $("lThTime").textContent = "修改时间" + arrow("modTime");
+      }
+      function renderLocalList() {
+        renderLocalHeaders();
+        const q = $("localFilterIn").value.trim().toLowerCase();
+        const showHidden = $("localHiddenChk").checked;
+        const rows = state.localEntries.filter((e) => {
+          if (!showHidden && e.name.startsWith(".")) return false;
+          if (q && !e.name.toLowerCase().includes(q)) return false;
+          return true;
+        });
+        rows.sort((a, b) => {
+          if (a.type === "dir" && b.type !== "dir") return -1;
+          if (a.type !== "dir" && b.type === "dir") return 1;
+          let cmp = 0;
+          if (state.localSortKey === "size") cmp = (a.size || 0) - (b.size || 0);
+          else if (state.localSortKey === "modTime") cmp = String(a.modTime || "").localeCompare(String(b.modTime || ""));
+          else cmp = a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+          return state.localSortAsc ? cmp : -cmp;
+        });
+        const tbody = $("localBody");
+        tbody.innerHTML = "";
+        $("localCount").textContent = `${rows.length} 项`;
+        updateLocalBatchButtons();
+        if (!rows.length) {
+          $("localEmpty").hidden = false;
+          $("localEmpty").textContent = state.localEntries.length ? "没有匹配的本地文件" : "此本地目录为空";
+          return;
+        }
+        $("localEmpty").hidden = true;
+        rows.forEach((item) => {
+          const tr = document.createElement("tr");
+          if (state.localSelected.has(item.path)) tr.classList.add("selected");
+          const tdChk = document.createElement("td");
+          const chk = document.createElement("input");
+          chk.type = "checkbox";
+          chk.checked = state.localSelected.has(item.path);
+          chk.onchange = () => {
+            if (chk.checked) state.localSelected.add(item.path); else state.localSelected.delete(item.path);
+            tr.classList.toggle("selected", chk.checked);
+            updateLocalBatchButtons();
+          };
+          tdChk.appendChild(chk);
+
+          const tdName = document.createElement("td");
+          const wrap = document.createElement("div");
+          wrap.className = "name-cell";
+          wrap.innerHTML = item.type === "dir" ? FOLDER_SVG : FILE_SVG;
+          const link = document.createElement("span");
+          link.className = "name-link";
+          link.textContent = item.name;
+          link.title = item.path;
+          link.onclick = () => { if (item.type === "dir") loadLocalDir(item.path); };
+          wrap.appendChild(link);
+          tdName.appendChild(wrap);
+
+          const tdSize = document.createElement("td");
+          tdSize.textContent = item.type === "dir" ? "-" : fmtBytes(item.size);
+          const tdTime = document.createElement("td");
+          tdTime.textContent = fmtTime(item.modTime);
+
+          const tdAct = document.createElement("td");
+          const acts = document.createElement("div");
+          acts.className = "actions";
+          const up = document.createElement("button");
+          up.className = "xs primary";
+          up.textContent = item.type === "dir" ? "传目录 →" : "上传 →";
+          up.onclick = () => enqueueTransfer({
+            kind: item.type === "dir" ? "uploadDir" : "upload",
+            label: `${item.name} → ${state.cwd}`,
+            localPath: item.path,
+            remotePath: joinRemote(state.cwd, item.name),
+            conflict: $("conflictSel").value
+          });
+          acts.appendChild(up);
+          const rn = document.createElement("button");
+          rn.className = "xs";
+          rn.textContent = "改名";
+          rn.onclick = () => renameLocalEntry(item);
+          acts.appendChild(rn);
+          const del = document.createElement("button");
+          del.className = "xs danger";
+          del.textContent = "删";
+          del.onclick = () => deleteLocalEntry(item);
+          acts.appendChild(del);
+          tdAct.appendChild(acts);
+          tr.append(tdChk, tdName, tdSize, tdTime, tdAct);
+          tbody.appendChild(tr);
+        });
+      }
+      async function renameLocalEntry(item) {
+        const next = await askInput("请输入本地新名称：", item.name);
+        if (!next || next === item.name) return;
+        if (!isValidName(next)) { setStatus("名称不能包含 / 或 \\", "err"); return; }
+        try {
+          await invoke("local/rename", { from: item.path, to: joinLocal(parentLocal(item.path), next) });
+          await loadLocalDir(state.localCwd, false);
+        } catch (err) { setStatus(err.message || String(err), "err"); }
+      }
+      async function deleteLocalEntry(item) {
+        const msg = item.type === "dir"
+          ? `确定要删除本地目录 "${item.path}" 及其全部内容吗？`
+          : `确定要删除本地文件 "${item.path}" 吗？`;
+        if (!(await askConfirm(msg, "删除"))) return;
+        try {
+          await invoke("local/delete", { path: item.path, recursive: item.type === "dir" });
+          await loadLocalDir(state.localCwd, false);
+        } catch (err) { setStatus(err.message || String(err), "err"); }
+      }
+
+      // ---- Right Pane: Remote FTP / FTPS ----
+      function renderHeaders() {
+        const arrow = (k) => state.sortKey === k ? (state.sortAsc ? " ▲" : " ▼") : "";
+        $("thName").textContent = "名称" + arrow("name");
+        $("thSize").textContent = "大小" + arrow("size");
+        $("thTime").textContent = "修改时间" + arrow("modTime");
+      }
+      function renderBreadcrumbs() {
+        const nav = $("breadcrumbs");
+        nav.innerHTML = "";
+        const root = document.createElement("span");
+        root.className = "crumb" + (state.cwd === "/" ? " active" : "");
+        root.textContent = "/";
+        root.onclick = () => { if (state.cwd !== "/") loadDir("/"); };
+        nav.appendChild(root);
+        const parts = state.cwd.split("/").filter(Boolean);
+        let acc = "";
+        parts.forEach((p, idx) => {
+          const sep = document.createElement("span"); sep.className = "sep"; sep.textContent = "/"; nav.appendChild(sep);
+          acc += "/" + p;
+          const target = acc;
+          const el = document.createElement("span");
+          const isLast = idx === parts.length - 1;
+          el.className = "crumb" + (isLast ? " active" : "");
+          el.textContent = p;
+          if (!isLast) el.onclick = () => loadDir(target);
+          nav.appendChild(el);
+        });
+      }
+      function updateRemoteBatchButtons() {
+        const n = state.remoteSelected.size;
+        $("remoteBatchDlBtn").hidden = n === 0;
+        $("remoteBatchDelBtn").hidden = n === 0;
+        $("remoteBatchDlBtn").textContent = `下载选中 (${n})`;
+      }
+      function renderList() {
+        renderHeaders();
+        const q = $("filterInput").value.trim().toLowerCase();
+        const showHidden = $("hiddenChk").checked;
+        const rows = state.entries.filter((e) => {
+          if (!showHidden && e.name.startsWith(".")) return false;
+          if (q && !e.name.toLowerCase().includes(q)) return false;
+          return true;
+        });
+        rows.sort((a, b) => {
+          if (a.type === "dir" && b.type !== "dir") return -1;
+          if (a.type !== "dir" && b.type === "dir") return 1;
+          let cmp = 0;
+          if (state.sortKey === "size") cmp = (a.size || 0) - (b.size || 0);
+          else if (state.sortKey === "modTime") cmp = String(a.modTime || "").localeCompare(String(b.modTime || ""));
+          else cmp = a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+          return state.sortAsc ? cmp : -cmp;
+        });
+        const tbody = $("tbody");
+        tbody.innerHTML = "";
+        $("remoteCount").textContent = `${rows.length} 项`;
+        updateRemoteBatchButtons();
+        if (!rows.length) {
+          $("emptyState").hidden = false;
+          $("emptyState").textContent = state.entries.length > 0
+            ? "没有匹配当前筛选条件的文件"
+            : state.lastDiag ? `此目录为空（${state.lastDiag}）` : "此目录为空";
+          return;
+        }
+        $("emptyState").hidden = true;
+        rows.forEach((item) => {
+          const tr = document.createElement("tr");
+          if (state.remoteSelected.has(item.path)) tr.classList.add("selected");
+          const tdChk = document.createElement("td");
+          const chk = document.createElement("input");
+          chk.type = "checkbox";
+          chk.checked = state.remoteSelected.has(item.path);
+          chk.onchange = () => {
+            if (chk.checked) state.remoteSelected.add(item.path); else state.remoteSelected.delete(item.path);
+            tr.classList.toggle("selected", chk.checked);
+            updateRemoteBatchButtons();
+          };
+          tdChk.appendChild(chk);
+
+          const tdName = document.createElement("td");
+          const wrap = document.createElement("div");
+          wrap.className = "name-cell";
+          wrap.innerHTML = item.type === "dir" ? FOLDER_SVG : FILE_SVG;
+          const link = document.createElement("span");
+          link.className = "name-link";
+          link.textContent = item.name;
+          link.title = item.path;
+          link.onclick = () => {
+            if (item.type === "dir") { loadDir(item.path); return; }
+            if (BINARY_EXTS.has(fileExt(item.name))) {
+              askConfirm(`"${item.name}" 是二进制/办公文件，直接文本编辑会显示乱码。是否改为下载到左侧本地目录？`, "← 下载", false, "下载提示").then((ok) => {
+                if (ok) enqueueTransfer({ kind: "download", label: item.name, remotePath: item.path, localPath: joinLocal(state.localCwd, item.name), conflict: $("conflictSel").value });
+              });
+              return;
+            }
+            openEditor(item.path);
+          };
+          wrap.appendChild(link);
+          tdName.appendChild(wrap);
+
+          const tdSize = document.createElement("td");
+          tdSize.textContent = item.type === "dir" ? "-" : fmtBytes(item.size);
+          const tdTime = document.createElement("td");
+          tdTime.textContent = fmtTime(item.modTime);
+
+          const tdAct = document.createElement("td");
+          const acts = document.createElement("div");
+          acts.className = "actions";
+          const dlBtn = document.createElement("button");
+          dlBtn.className = "xs primary";
+          dlBtn.textContent = item.type === "dir" ? "← 下目录" : "← 下载";
+          dlBtn.onclick = () => {
+            if (!state.localCwd) { setStatus("请先在左侧选择本地目录", "err"); return; }
+            enqueueTransfer({
+              kind: item.type === "dir" ? "downloadDir" : "download",
+              label: `${item.name} → 本地`,
+              remotePath: item.path,
+              localPath: joinLocal(state.localCwd, item.name),
+              conflict: $("conflictSel").value
+            });
+          };
+          acts.appendChild(dlBtn);
+          if (item.type !== "dir") {
+            const editBtn = document.createElement("button");
+            editBtn.className = "xs";
+            editBtn.textContent = "编辑";
+            editBtn.onclick = () => openEditor(item.path);
+            acts.appendChild(editBtn);
+          }
+          const rnBtn = document.createElement("button");
+          rnBtn.className = "xs";
+          rnBtn.textContent = "改名";
+          rnBtn.onclick = () => renameEntry(item);
+          acts.appendChild(rnBtn);
+          const delBtn = document.createElement("button");
+          delBtn.className = "xs danger";
+          delBtn.textContent = "删";
+          delBtn.onclick = () => deleteEntry(item);
+          acts.appendChild(delBtn);
+          tdAct.appendChild(acts);
+          tr.append(tdChk, tdName, tdSize, tdTime, tdAct);
+          tbody.appendChild(tr);
+        });
+      }
+      async function loadDir(path, pushHistory = true) {
+        if (!state.connectionId) return;
+        const start = performance.now();
+        setStatus("正在加载远程目录…");
+        try {
+          const res = await invoke("ftp/list", { path });
+          state.cwd = res.path || "/";
+          state.entries = Array.isArray(res.entries) ? res.entries : [];
+          state.remoteSelected.clear();
+          $("remoteChkAll").checked = false;
+          state.lastDiag = [res.strategy, res.pwd ? `PWD=${res.pwd}` : ""].filter(Boolean).join(" · ");
+          $("pathInput").value = state.cwd;
+          if (pushHistory && state.remoteHistory[state.remoteHistIdx] !== state.cwd) {
+            state.remoteHistory = state.remoteHistory.slice(0, state.remoteHistIdx + 1);
+            state.remoteHistory.push(state.cwd);
+            state.remoteHistIdx = state.remoteHistory.length - 1;
+          }
+          $("backBtn").disabled = state.remoteHistIdx <= 0;
+          $("fwdBtn").disabled = state.remoteHistIdx >= state.remoteHistory.length - 1;
+          renderBreadcrumbs();
+          renderList();
+          const ms = Math.round(performance.now() - start);
+          setStatus(`已就绪 · ${state.lastDiag ? state.lastDiag + " · " : ""}(${ms} ms)`, "ok");
+        } catch (err) {
+          const msg = err.message || String(err);
+          state.entries = [];
+          state.remoteSelected.clear();
+          state.lastDiag = "";
+          $("tbody").innerHTML = "";
+          $("emptyState").hidden = false;
+          $("emptyState").textContent = msg;
+          setStatus(msg, "err");
+          bumpErrorBadge();
+        }
+      }
+
+      // ---- Logs ----
+      async function loadLogs() {
+        try {
+          const res = await invoke("ftp/logs", { limit: 200 });
+          state.logsCache = Array.isArray(res.logs) ? res.logs : [];
+          renderLogs();
+        } catch (err) { setStatus(err.message || String(err), "err"); }
+      }
+      function renderLogs() {
+        const onlyErr = $("logsOnlyErrChk").checked;
+        const logs = onlyErr ? state.logsCache.filter((l) => l.status === "error") : state.logsCache;
+        const body = $("logsBody");
+        body.innerHTML = "";
+        if (!logs.length) { body.textContent = onlyErr ? "无失败日志" : "暂无操作日志"; return; }
+        logs.forEach((lg) => {
+          const div = document.createElement("div");
+          div.className = "log-item";
+          const ts = (lg.time || "").replace("T", " ").slice(0, 19);
+          const st = document.createElement("span");
+          st.className = lg.status === "ok" ? "st-ok" : lg.status === "skipped" ? "st-skipped" : "st-error";
+          st.textContent = `[${(lg.status || "").toUpperCase()}]`;
+          const info = document.createElement("span");
+          info.textContent = `${ts} ${lg.action} ${lg.target}` + (lg.size ? ` (${fmtBytes(lg.size)})` : "") + (lg.durationMs ? ` ${lg.durationMs}ms` : "");
+          const msg = document.createElement("span");
+          msg.className = "lg-msg";
+          msg.textContent = lg.message || "";
+          div.append(st, info, msg);
+          body.appendChild(div);
+        });
+      }
+
+      // ---- Inline upload (≤ 5MB, honors conflict policy) ----
+      async function uploadInlineFiles(files) {
+        if (!files.length) return;
+        const conflict = $("conflictSel").value;
+        let ok = 0, skip = 0, fail = 0, lastErr = "";
+        for (let i = 0; i < files.length; i++) {
+          const f = files[i];
+          if (f.size > MAX_INLINE_BYTES) {
+            fail++;
+            lastErr = `${f.name} 超过 5 MB，请改用左侧本地栏直传`;
+            bumpErrorBadge();
+            continue;
+          }
+          setStatus(`正在上传 (${i + 1}/${files.length})：${f.name}…`);
+          try {
+            const b64 = await fileToBase64(f);
+            const res = await invoke("ftp/uploadBase64", { remotePath: joinRemote(state.cwd, f.name), dataBase64: b64, conflict });
+            if (res.skipped) skip++; else ok++;
+          } catch (err) { fail++; lastErr = err.message || String(err); bumpErrorBadge(); }
+        }
+        setStatus(`上传完成：成功 ${ok} · 跳过 ${skip} · 失败 ${fail}` + (lastErr ? `（${lastErr}）` : ""), fail ? "err" : "ok");
+        await loadDir(state.cwd, false);
+        if (!$("logsDrawer").hidden) await loadLogs();
+      }
+      function fileToBase64(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const s = String(reader.result || "");
+            const idx = s.indexOf(",");
+            resolve(idx >= 0 ? s.slice(idx + 1) : s);
+          };
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(file);
+        });
+      }
+
+      async function openEditor(path, encoding = "auto") {
+        try {
+          const res = await invoke("ftp/readText", { path, encoding });
+          state.editingPath = path;
+          $("editorTitle").textContent = path;
+          $("editorArea").value = res.content || "";
+          $("editorEnc").value = encoding === "auto" ? (res.encoding || "utf-8") : encoding;
+          $("editorNote").hidden = !res.truncated;
+          $("editorNote").textContent = res.truncated ? "注意：文件超过 1 MB，已切换为只读预览，禁止直接保存以免截断原文件。" : "";
+          $("editorArea").readOnly = Boolean(res.truncated);
+          $("editorSave").disabled = Boolean(res.truncated);
+          if (!$("editorDlg").open) $("editorDlg").showModal();
+        } catch (err) { setStatus(err.message || String(err), "err"); }
+      }
+      async function renameEntry(item) {
+        const next = await askInput("请输入远程新名称：", item.name);
+        if (!next || next === item.name) return;
+        if (!isValidName(next)) { setStatus("名称不能包含 / 或 \\", "err"); return; }
+        try {
+          await invoke("ftp/rename", { from: item.path, to: joinRemote(parentRemote(item.path), next) });
+          await loadDir(state.cwd, false);
+        } catch (err) { setStatus(err.message || String(err), "err"); }
+      }
+      async function deleteEntry(item) {
+        const msg = item.type === "dir"
+          ? `确定要递归删除目录 "${item.path}" 及其全部内容吗？`
+          : `确定要删除 "${item.path}" 吗？`;
+        if (!(await askConfirm(msg, "删除"))) return;
+        try {
+          await invoke("ftp/delete", { path: item.path, isDir: item.type === "dir", recursive: item.type === "dir" });
+          await loadDir(state.cwd, false);
+        } catch (err) { setStatus(err.message || String(err), "err"); }
+      }
+
+      // ---- Bookmarks ----
+      async function openBookmarks(side) {
+        $("bmTitle").textContent = side === "local" ? "本地常用目录" : "远程常用目录";
+        try {
+          const res = await invoke("ftp/bookmarksGet", {});
+          state.bookmarks = Array.isArray(res.bookmarks) ? res.bookmarks : [];
+        } catch { state.bookmarks = []; }
+        const render = () => {
+          const list = $("bmList");
+          list.innerHTML = "";
+          const filtered = state.bookmarks.filter((b) => b.side === side);
+          if (!filtered.length) {
+            const e = document.createElement("div"); e.className = "meta"; e.textContent = "暂无书签，点击上方收藏当前目录。"; list.appendChild(e);
+            return;
+          }
+          filtered.forEach((b) => {
+            const row = document.createElement("div");
+            row.style.cssText = "display:flex;gap:6px;align-items:center";
+            const go = document.createElement("button");
+            go.style.cssText = "flex:1;justify-content:flex-start;overflow:hidden;text-overflow:ellipsis";
+            go.textContent = b.label || b.path;
+            go.title = b.path;
+            go.onclick = () => { $("bmDlg").close(); if (side === "local") loadLocalDir(b.path); else loadDir(b.path); };
+            const rm = document.createElement("button");
+            rm.className = "xs danger"; rm.textContent = "删";
+            rm.onclick = async () => {
+              state.bookmarks = state.bookmarks.filter((x) => !(x.side === b.side && x.path === b.path));
+              try { await invoke("ftp/bookmarksSave", { bookmarks: state.bookmarks }); } catch {}
+              render();
+            };
+            row.append(go, rm);
+            list.appendChild(row);
+          });
+        };
+        $("bmAddCurBtn").onclick = async () => {
+          const cur = side === "local" ? state.localCwd : state.cwd;
+          if (!cur) return;
+          if (!state.bookmarks.some((x) => x.side === side && x.path === cur)) {
+            state.bookmarks.push({ side, path: cur, label: cur });
+            try { await invoke("ftp/bookmarksSave", { bookmarks: state.bookmarks }); } catch {}
+          }
+          render();
+        };
+        render();
+        $("bmDlg").showModal();
+      }
+      $("bmClose").onclick = $("bmOkBtn").onclick = () => $("bmDlg").close();
+
+      // ---- Wire Local Pane ----
+      $("localDriveSel").onchange = () => loadLocalDir($("localDriveSel").value);
+      $("localBackBtn").onclick = () => { if (state.localHistIdx > 0) { state.localHistIdx--; loadLocalDir(state.localHistory[state.localHistIdx], false); } };
+      $("localFwdBtn").onclick = () => { if (state.localHistIdx < state.localHistory.length - 1) { state.localHistIdx++; loadLocalDir(state.localHistory[state.localHistIdx], false); } };
+      $("localUpBtn").onclick = () => loadLocalDir(state.localParent);
+      $("localHomeBtn").onclick = () => loadLocalDir(state.localDefaultDir);
+      $("localBookmarkBtn").onclick = () => openBookmarks("local");
+      $("localGoBtn").onclick = () => loadLocalDir($("localPathIn").value);
+      $("localPathIn").onkeydown = (e) => { if (e.key === "Enter") loadLocalDir($("localPathIn").value); };
+      $("localFilterIn").oninput = renderLocalList;
+      $("localHiddenChk").onchange = renderLocalList;
+      $("localRefreshBtn").onclick = () => loadLocalDir(state.localCwd, false);
+      $("localChkAll").onchange = () => {
+        if ($("localChkAll").checked) state.localEntries.forEach((e) => state.localSelected.add(e.path));
+        else state.localSelected.clear();
+        renderLocalList();
+      };
+      $("localBatchUpBtn").onclick = () => {
+        const conflict = $("conflictSel").value;
+        state.localEntries.filter((e) => state.localSelected.has(e.path)).forEach((item) => {
+          enqueueTransfer({
+            kind: item.type === "dir" ? "uploadDir" : "upload",
+            label: `${item.name} → ${state.cwd}`,
+            localPath: item.path,
+            remotePath: joinRemote(state.cwd, item.name),
+            conflict
+          });
+        });
+      };
+      $("localBatchDelBtn").onclick = async () => {
+        const list = state.localEntries.filter((e) => state.localSelected.has(e.path));
+        if (!list.length) return;
+        if (!(await askConfirm(`确定要删除选中的 ${list.length} 个本地项目吗？`, "删除"))) return;
+        for (const item of list) {
+          try { await invoke("local/delete", { path: item.path, recursive: item.type === "dir" }); } catch (err) { setStatus(err.message || String(err), "err"); }
+        }
+        await loadLocalDir(state.localCwd, false);
+      };
+      $("localMkdirBtn").onclick = async () => {
+        const name = await askInput("请输入本地新文件夹名称：", "");
+        if (!name) return;
+        if (!isValidName(name)) { setStatus("名称不能包含 / 或 \\", "err"); return; }
+        try {
+          await invoke("local/mkdir", { path: joinLocal(state.localCwd, name) });
+          await loadLocalDir(state.localCwd, false);
+        } catch (err) { setStatus(err.message || String(err), "err"); }
+      };
+      [["lThName", "name"], ["lThSize", "size"], ["lThTime", "modTime"]].forEach(([id, key]) => {
+        $(id).onclick = () => {
+          if (state.localSortKey === key) state.localSortAsc = !state.localSortAsc;
+          else { state.localSortKey = key; state.localSortAsc = true; }
+          savePrefs({ localSortKey: state.localSortKey, localSortAsc: state.localSortAsc });
+          renderLocalList();
+        };
+      });
+
+      // ---- Wire Remote Pane ----
+      [["thName", "name"], ["thSize", "size"], ["thTime", "modTime"]].forEach(([id, key]) => {
+        $(id).onclick = () => {
+          if (state.sortKey === key) state.sortAsc = !state.sortAsc;
+          else { state.sortKey = key; state.sortAsc = true; }
+          savePrefs({ sortKey: state.sortKey, sortAsc: state.sortAsc });
+          renderList();
+        };
+      });
+      $("remoteChkAll").onchange = () => {
+        if ($("remoteChkAll").checked) state.entries.forEach((e) => state.remoteSelected.add(e.path));
+        else state.remoteSelected.clear();
+        renderList();
+      };
+      $("remoteBatchDlBtn").onclick = () => {
+        if (!state.localCwd) { setStatus("请先在左侧选择本地目录", "err"); return; }
+        const conflict = $("conflictSel").value;
+        state.entries.filter((e) => state.remoteSelected.has(e.path)).forEach((item) => {
+          enqueueTransfer({
+            kind: item.type === "dir" ? "downloadDir" : "download",
+            label: `${item.name} → 本地`,
+            remotePath: item.path,
+            localPath: joinLocal(state.localCwd, item.name),
+            conflict
+          });
+        });
+      };
+      $("remoteBatchDelBtn").onclick = async () => {
+        const list = state.entries.filter((e) => state.remoteSelected.has(e.path));
+        if (!list.length) return;
+        if (!(await askConfirm(`确定要删除选中的 ${list.length} 个远程项目吗（目录会递归删除）？`, "删除"))) return;
+        for (const item of list) {
+          try { await invoke("ftp/delete", { path: item.path, isDir: item.type === "dir", recursive: item.type === "dir" }); } catch (err) { setStatus(err.message || String(err), "err"); }
+        }
+        await loadDir(state.cwd, false);
+      };
+      const dz = $("dropZone");
+      dz.ondragover = (e) => { e.preventDefault(); dz.classList.add("dragover"); };
+      dz.ondragleave = () => dz.classList.remove("dragover");
+      dz.ondrop = async (e) => {
+        e.preventDefault();
+        dz.classList.remove("dragover");
+        await uploadInlineFiles(Array.from(e.dataTransfer?.files || []));
+      };
+      $("backBtn").onclick = () => { if (state.remoteHistIdx > 0) { state.remoteHistIdx--; loadDir(state.remoteHistory[state.remoteHistIdx], false); } };
+      $("fwdBtn").onclick = () => { if (state.remoteHistIdx < state.remoteHistory.length - 1) { state.remoteHistIdx++; loadDir(state.remoteHistory[state.remoteHistIdx], false); } };
+      $("homeBtn").onclick = () => loadDir(state.homeDir || "/");
+      $("bookmarkBtn")?.remove();
+      $("remoteBookmarkBtn").onclick = () => openBookmarks("remote");
+      $("refreshBtn").onclick = () => loadDir(state.cwd, false);
+      $("upBtn").onclick = () => loadDir(parentRemote(state.cwd));
+      $("goBtn").onclick = () => loadDir($("pathInput").value || "/");
+      $("pathInput").onkeydown = (e) => { if (e.key === "Enter") loadDir($("pathInput").value || "/"); };
+      $("filterInput").oninput = renderList;
+      $("hiddenChk").onchange = () => { savePrefs({ showHidden: $("hiddenChk").checked }); renderList(); };
+      $("mkdirBtn").onclick = async () => {
+        const name = await askInput("请输入远程新目录名称：", "");
+        if (!name) return;
+        if (!isValidName(name)) { setStatus("名称不能包含 / 或 \\", "err"); return; }
+        try {
+          await invoke("ftp/mkdir", { path: joinRemote(state.cwd, name) });
+          await loadDir(state.cwd, false);
+        } catch (err) { setStatus(err.message || String(err), "err"); }
+      };
+      $("uploadBtn").onclick = () => $("fileInput").click();
+      $("fileInput").onchange = async (e) => {
+        const files = Array.from(e.target.files || []);
+        e.target.value = "";
+        await uploadInlineFiles(files);
+      };
+
+      // ---- Queue / Logs / Editor / Diagnose ----
+      $("toggleQueueBtn").onclick = () => { $("queueDrawer").hidden = !$("queueDrawer").hidden; renderQueue(); };
+      $("retryFailedBtn").onclick = () => {
+        state.queue.forEach((t) => { if (t.status === "error" || t.status === "canceled") { t.status = "pending"; t.canceled = false; t.err = ""; t.pct = 0; } });
+        renderQueue();
+        processQueue();
+      };
+      $("clearDoneQueueBtn").onclick = () => {
+        state.queue = state.queue.filter((t) => t.status === "pending" || t.status === "running");
+        renderQueue();
+      };
+      $("editorEnc").onchange = () => { if (state.editingPath) openEditor(state.editingPath, $("editorEnc").value); };
+      $("editorClose").onclick = $("editorCancel").onclick = () => $("editorDlg").close();
+      $("editorSave").onclick = async () => {
+        try {
+          await invoke("ftp/writeText", { path: state.editingPath, content: $("editorArea").value, encoding: $("editorEnc").value });
+          $("editorDlg").close();
+          setStatus("已保存", "ok");
+          await loadDir(state.cwd, false);
+        } catch (err) { setStatus(err.message || String(err), "err"); }
+      };
+      $("toggleLogsBtn").onclick = async () => {
+        $("logsDrawer").hidden = !$("logsDrawer").hidden;
+        if (!$("logsDrawer").hidden) {
+          state.unreadErrors = 0;
+          $("errBadge").hidden = true;
+          await loadLogs();
+        }
+      };
+      $("logsOnlyErrChk").onchange = renderLogs;
+      $("copyLogsBtn").onclick = async () => {
+        const text = state.logsCache.map((l) => `[${(l.status || "").toUpperCase()}] ${l.time} ${l.action} ${l.target} ${l.message || ""}`).join("\n");
+        try { await navigator.clipboard.writeText(text); setStatus("日志已复制", "ok"); } catch {}
+      };
+      $("refreshLogsBtn").onclick = loadLogs;
+      $("clearLogsBtn").onclick = async () => {
+        try { await invoke("ftp/clearLogs", {}); await loadLogs(); } catch (err) { setStatus(err.message || String(err), "err"); }
+      };
+      $("forgetProtoBtn").onclick = async () => {
+        try {
+          const res = await invoke("ftp/forgetProtocol", {});
+          if (res && res.success === false) setStatus(res.message || "未能清除缓存", "err");
+          else setStatus("已清除连接画像缓存，下次连接将自动重新探测。", "ok");
+        } catch (err) { setStatus("清除失败: " + (err.message || String(err)), "err"); }
+      };
+
+      async function loadDiagOutput() {
+        $("diagOutput").value = state.diagTab === "raw" ? "正在读取原始 FTP 报文…" : "正在探测服务器响应…";
+        try {
+          if (state.diagTab === "raw") {
+            const res = await invoke("ftp/rawLogs", {});
+            const lines = Array.isArray(res.lines) ? res.lines : [];
+            $("diagOutput").value = lines.length
+              ? lines.map((l) => `${l.time} ${l.dir === "send" ? ">>>" : "<<<"} ${l.line}`).join("\n")
+              : "暂无原始控制信道报文记录";
+          } else {
+            const res = await invoke("ftp/diagnose", {});
+            $("diagOutput").value = [
+              "=== 连接画像 ===", JSON.stringify(res.info || {}, null, 2),
+              "", "=== 目录命令实测 ===", ...(Array.isArray(res.steps) ? res.steps : [])
+            ].join("\n");
+          }
+        } catch (err) { $("diagOutput").value = "加载失败: " + (err.message || String(err)); }
+      }
+      $("diagBtn").onclick = async () => { $("diagDlg").showModal(); await loadDiagOutput(); };
+      $("tabDiagBtn").onclick = async () => { state.diagTab = "diag"; $("tabDiagBtn").classList.add("active"); $("tabRawBtn").classList.remove("active"); await loadDiagOutput(); };
+      $("tabRawBtn").onclick = async () => { state.diagTab = "raw"; $("tabRawBtn").classList.add("active"); $("tabDiagBtn").classList.remove("active"); await loadDiagOutput(); };
+      $("diagRefreshBtn").onclick = loadDiagOutput;
+      $("diagClose").onclick = $("diagOkBtn").onclick = () => $("diagDlg").close();
+      $("diagCopyBtn").onclick = async () => {
+        try { await navigator.clipboard.writeText($("diagOutput").value); setStatus("内容已复制", "ok"); } catch {}
+      };
+
+      // ---- Batch Dispatch ----
+      let dispatchRules = [];
+      let dispatchRulesLoaded = false;
+      const STATUS_LABELS = { pending: "待发", ok: "成功", skipped: "已跳过", archive_error: "归档失败", error: "失败" };
+      function renderDispatchRules() {
+        const wrap = $("dispatchRulesWrap");
+        wrap.innerHTML = "";
+        if (!dispatchRules.length) {
+          const empty = document.createElement("div"); empty.className = "meta";
+          empty.textContent = "暂无规则，点击「+ 添加规则」创建（按顺序首条命中生效）。";
+          wrap.appendChild(empty);
+          return;
+        }
+        dispatchRules.forEach((rule, idx) => {
+          const row = document.createElement("div");
+          row.className = "rule-grid";
+          const chk = document.createElement("input"); chk.type = "checkbox"; chk.checked = rule.enabled !== false; chk.onchange = () => { rule.enabled = chk.checked; };
+          const nameIn = document.createElement("input"); nameIn.type = "text"; nameIn.placeholder = "规则名"; nameIn.value = rule.name || ""; nameIn.oninput = () => { rule.name = nameIn.value; };
+          const scopeSel = document.createElement("select");
+          [["path", "路径"], ["dir", "目录"], ["name", "文件名"]].forEach(([v, l]) => { const o = document.createElement("option"); o.value = v; o.textContent = l; scopeSel.appendChild(o); });
+          scopeSel.value = rule.matchScope || "path"; scopeSel.onchange = () => { rule.matchScope = scopeSel.value; };
+          const typeSel = document.createElement("select");
+          [["contains", "包含"], ["prefix", "前缀"], ["glob", "通配符"], ["regex", "正则"]].forEach(([v, l]) => { const o = document.createElement("option"); o.value = v; o.textContent = l; typeSel.appendChild(o); });
+          typeSel.value = rule.matchType || "contains"; typeSel.onchange = () => { rule.matchType = typeSel.value; };
+          const patIn = document.createElement("input"); patIn.type = "text"; patIn.placeholder = "关键字/模式"; patIn.value = rule.pattern || ""; patIn.oninput = () => { rule.pattern = patIn.value; };
+          const dstIn = document.createElement("input"); dstIn.type = "text"; dstIn.placeholder = "远程目录如 /finance"; dstIn.value = rule.remoteDir || ""; dstIn.oninput = () => { rule.remoteDir = dstIn.value; };
+          const cSel = document.createElement("select");
+          [["inherit", "跟随全局"], ["overwrite", "覆盖"], ["skip", "跳过"], ["rename", "重命名"], ["newer", "较新覆盖"], ["diff_size", "大小不同"]].forEach(([v, l]) => { const o = document.createElement("option"); o.value = v; o.textContent = l; cSel.appendChild(o); });
+          cSel.value = rule.conflict || "inherit"; cSel.onchange = () => { rule.conflict = cSel.value; };
+          const subLbl = document.createElement("label"); subLbl.className = "chk";
+          const subChk = document.createElement("input"); subChk.type = "checkbox"; subChk.checked = Boolean(rule.preserveSubdir); subChk.onchange = () => { rule.preserveSubdir = subChk.checked; };
+          const subTxt = document.createElement("span"); subTxt.textContent = "保留"; subLbl.append(subChk, subTxt);
+          const ordBox = document.createElement("div"); ordBox.style.cssText = "display:flex;gap:2px";
+          const upB = document.createElement("button"); upB.type = "button"; upB.className = "xs"; upB.textContent = "↑"; upB.disabled = idx === 0;
+          upB.onclick = () => { const t = dispatchRules[idx - 1]; dispatchRules[idx - 1] = rule; dispatchRules[idx] = t; renderDispatchRules(); };
+          const dnB = document.createElement("button"); dnB.type = "button"; dnB.className = "xs"; dnB.textContent = "↓"; dnB.disabled = idx === dispatchRules.length - 1;
+          dnB.onclick = () => { const t = dispatchRules[idx + 1]; dispatchRules[idx + 1] = rule; dispatchRules[idx] = t; renderDispatchRules(); };
+          ordBox.append(upB, dnB);
+          const delBtn = document.createElement("button"); delBtn.type = "button"; delBtn.className = "xs danger"; delBtn.textContent = "删";
+          delBtn.onclick = () => { dispatchRules.splice(idx, 1); renderDispatchRules(); };
+          row.append(chk, nameIn, scopeSel, typeSel, patIn, dstIn, cSel, subLbl, ordBox, delBtn);
+          wrap.appendChild(row);
+        });
+      }
+      function renderDispatchSummary(sum) {
+        state.lastDispatchSum = sum;
+        const items = Array.isArray(sum.items) ? sum.items : [];
+        $("dispatchPreviewMeta").textContent =
+          `扫描 ${sum.total} 个文件 · 命中 ${sum.matched} · 未匹配 ${sum.unmatched}` +
+          ((sum.succeeded || sum.skipped || sum.archiveFailed || sum.failed)
+            ? ` · 成功 ${sum.succeeded || 0} · 跳过 ${sum.skipped || 0} · 归档失败 ${sum.archiveFailed || 0} · 失败 ${sum.failed || 0}`
+            : "");
+        $("dispatchPreviewWrap").hidden = items.length === 0;
+        const tbody = $("dispatchPreviewBody");
+        tbody.innerHTML = "";
+        items.forEach((it) => {
+          const tr = document.createElement("tr");
+          const td1 = document.createElement("td"); td1.textContent = it.relPath; td1.title = it.localPath;
+          const td2 = document.createElement("td"); td2.textContent = it.ruleName || "-";
+          const td3 = document.createElement("td"); td3.textContent = it.remotePath || "-"; td3.title = it.remotePath || "";
+          const td4 = document.createElement("td");
+          const label = STATUS_LABELS[it.status] || it.status || "-";
+          td4.textContent = it.error ? `${label}: ${it.error}` : label;
+          td4.title = it.error || label;
+          if (it.status === "ok") td4.style.color = "var(--ok)";
+          else if (it.status === "archive_error" || it.status === "skipped") td4.style.color = "var(--warn)";
+          else if (it.status === "error") td4.style.color = "var(--danger)";
+          tr.append(td1, td2, td3, td4);
+          tbody.appendChild(tr);
+        });
+      }
+      $("dispatchBtn").onclick = async () => {
+        dispatchRulesLoaded = false;
+        try {
+          const cfg = await invoke("ftp/dispatchRulesGet", {});
+          $("dispatchLocalDir").value = cfg.localDir || state.localCwd || "";
+          $("dispatchArchive").checked = Boolean(cfg.archive);
+          dispatchRules = Array.isArray(cfg.rules) ? cfg.rules : [];
+          dispatchRulesLoaded = true;
+          $("dispatchSaveBtn").disabled = false;
+          $("dispatchRunBtn").disabled = false;
+          $("dispatchPreviewMeta").textContent = "";
+        } catch (err) {
+          $("dispatchLocalDir").value = state.localCwd || "";
+          dispatchRules = [];
+          $("dispatchSaveBtn").disabled = true;
+          $("dispatchRunBtn").disabled = true;
+          $("dispatchPreviewMeta").textContent = "读取已保存规则失败（已锁定保存/执行，防止覆盖原规则）: " + (err.message || String(err));
+        }
+        renderDispatchRules();
+        $("dispatchPreviewWrap").hidden = true;
+        $("dispatchDlg").showModal();
+      };
+      $("dispatchUseLeftBtn").onclick = () => { if (state.localCwd) $("dispatchLocalDir").value = state.localCwd; };
+      $("dispatchClose").onclick = () => $("dispatchDlg").close();
+      $("dispatchAddRuleBtn").onclick = () => {
+        dispatchRules.push({ id: `r_${Date.now().toString(36)}`, name: "", enabled: true, matchScope: "path", matchType: "contains", pattern: "", remoteDir: "/", preserveSubdir: false, conflict: "inherit" });
+        renderDispatchRules();
+      };
+      $("dispatchSaveBtn").onclick = async () => {
+        if (!dispatchRulesLoaded) return;
+        try {
+          await invoke("ftp/dispatchRulesSave", { localDir: $("dispatchLocalDir").value.trim(), archive: $("dispatchArchive").checked, rules: dispatchRules });
+          setStatus("分发规则已保存", "ok");
+        } catch (err) { setStatus(err.message || String(err), "err"); }
+      };
+      $("dispatchPreviewBtn").onclick = async () => {
+        const localDir = $("dispatchLocalDir").value.trim();
+        if (!localDir) return;
+        try { renderDispatchSummary(await invoke("ftp/dispatchPreview", { localDir, rules: dispatchRules })); }
+        catch (err) { $("dispatchPreviewMeta").textContent = err.message || String(err); }
+      };
+      $("dispatchCopySumBtn").onclick = async () => {
+        if (!state.lastDispatchSum) return;
+        const lines = (state.lastDispatchSum.items || []).map((it) => `${STATUS_LABELS[it.status] || it.status}\t${it.relPath}\t${it.remotePath || "-"}\t${it.error || ""}`);
+        try { await navigator.clipboard.writeText(lines.join("\n")); setStatus("分发结果已复制", "ok"); } catch {}
+      };
+      $("dispatchRunBtn").onclick = async () => {
+        if (!dispatchRulesLoaded) return;
+        const localDir = $("dispatchLocalDir").value.trim();
+        if (!localDir) return;
+        const archive = $("dispatchArchive").checked;
+        const conflict = $("conflictSel").value;
+        const tip = archive
+          ? `即将按当前规则批量上传 "${localDir}" 中命中的文件，并在上传成功后移至 _sent 归档目录。确定执行吗？`
+          : `即将按当前规则批量上传 "${localDir}" 中命中的文件（未选单规则策略的按全局 "${conflict}" 处理）。确定执行吗？`;
+        if (!(await askConfirm(tip, "开始执行", false, "确认批量分发"))) return;
+        $("dispatchRunBtn").disabled = true;
+        try {
+          await invoke("ftp/dispatchRulesSave", { localDir, archive, rules: dispatchRules });
+          const sum = await invoke("ftp/dispatchRun", { localDir, rules: dispatchRules, archive, conflict });
+          renderDispatchSummary(sum);
+          const bad = (sum.failed || 0) + (sum.archiveFailed || 0);
+          setStatus(`批量分发完成：成功 ${sum.succeeded} · 跳过 ${sum.skipped || 0} · 归档失败 ${sum.archiveFailed || 0} · 失败 ${sum.failed}`, bad ? "err" : "ok");
+          if (bad) bumpErrorBadge(bad);
+          await loadDir(state.cwd, false);
+          if (state.localCwd) await loadLocalDir(state.localCwd, false);
+          if (!$("logsDrawer").hidden) await loadLogs();
+        } catch (err) {
+          $("dispatchPreviewMeta").textContent = err.message || String(err);
+        } finally { $("dispatchRunBtn").disabled = false; }
+      };
+
+      // ---- Keyboard shortcuts ----
+      window.addEventListener("keydown", (e) => {
+        if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+        if (document.querySelector("dialog[open]")) return;
+        if (e.key === "F5") {
+          e.preventDefault();
+          loadDir(state.cwd, false);
+          if (state.localCwd) loadLocalDir(state.localCwd, false);
+        } else if (e.key === "F2" && state.remoteSelected.size === 1) {
+          const p = Array.from(state.remoteSelected)[0];
+          const item = state.entries.find((x) => x.path === p);
+          if (item) renameEntry(item);
+        } else if (e.key === "Delete" && state.remoteSelected.size > 0) {
+          $("remoteBatchDelBtn").click();
+        }
+      });
+
+      // ---- Splitter & prefs ----
+      (function setupSplitterAndPrefs() {
+        const prefs = loadPrefs();
+        if (prefs.conflict) $("conflictSel").value = prefs.conflict;
+        if (typeof prefs.showHidden === "boolean") $("hiddenChk").checked = prefs.showHidden;
+        if (prefs.sortKey) state.sortKey = prefs.sortKey;
+        if (typeof prefs.sortAsc === "boolean") state.sortAsc = prefs.sortAsc;
+        if (prefs.localSortKey) state.localSortKey = prefs.localSortKey;
+        if (typeof prefs.localSortAsc === "boolean") state.localSortAsc = prefs.localSortAsc;
+        if (typeof prefs.leftPct === "number" && prefs.leftPct >= 20 && prefs.leftPct <= 75) {
+          $("localPane").style.flex = `0 0 ${prefs.leftPct}%`;
+        }
+        $("conflictSel").onchange = () => savePrefs({ conflict: $("conflictSel").value });
+        const splitter = $("splitter"), dual = $("dualWrap");
+        let dragging = false;
+        splitter.onmousedown = (e) => { e.preventDefault(); dragging = true; splitter.classList.add("dragging"); };
+        window.addEventListener("mousemove", (e) => {
+          if (!dragging) return;
+          const rect = dual.getBoundingClientRect();
+          if (rect.width <= 0) return;
+          const pct = Math.min(75, Math.max(20, ((e.clientX - rect.left) / rect.width) * 100));
+          $("localPane").style.flex = `0 0 ${pct}%`;
+          savePrefs({ leftPct: Math.round(pct * 10) / 10 });
+        });
+        window.addEventListener("mouseup", () => { if (!dragging) return; dragging = false; splitter.classList.remove("dragging"); });
+      })();
+
+      // ---- Host Context Bridge ----
+      async function resolveHostContext() {
+        const api = window.dbxPlugin;
+        if (!api) return {};
+        const readyVal = await api.ready;
+        let requested = null;
+        if (typeof api.request === "function") {
+          try { requested = await api.request("host.getContext"); } catch { requested = null; }
+        }
+        const merged = {};
+        for (const c of [readyVal, requested, api.context]) {
+          if (c && typeof c === "object" && !Array.isArray(c)) Object.assign(merged, c);
+        }
+        return merged;
+      }
+      function pickConnectionId(ctx) {
+        if (!ctx || typeof ctx !== "object") return "";
+        return String(ctx.connectionId || ctx.connection_id || ctx.connection?.id || "").trim();
+      }
+      async function connectAndLoad(connId) {
+        state.connectionId = connId;
+        await loadLocalDrives();
+        setStatus("正在读取连接状态…");
+        try {
+          const ping = await invoke("ftp/ping", {});
+          const info = ping.info || {};
+          const proto = info.detectedProtocol || info.protocol || "ftp";
+          $("protoBadge").textContent = (proto === "ftps-explicit" ? "FTPS-E" : proto === "ftps-implicit" ? "FTPS-I" : "FTP") + (info.fromCache ? " ★" : "");
+          $("protoBadge").className = "badge " + (proto === "ftp" ? "plain" : "secure");
+          $("encBadge").textContent = (info.encoding || "utf-8").toUpperCase();
+          $("hostMeta").textContent = info.host ? `${info.host}:${info.port}` : "";
+          $("connDot").className = ping.connected ? "dot ok" : "dot err";
+          if (!ping.connected) {
+            $("emptyState").hidden = false;
+            $("emptyState").textContent = "连接尚未建立或已断开，请先在 DBX 连接列表点击「连接」。";
+            setStatus("连接尚未建立", "err");
+            return;
+          }
+          state.homeDir = info.homeDir || "/";
+          await loadDir(info.remoteDir || state.homeDir);
+        } catch (err) {
+          $("connDot").className = "dot err";
+          setStatus(err.message || String(err), "err");
+        }
+      }
+      async function boot() {
+        const api = window.dbxPlugin;
+        if (!api) { setStatus("未检测到 DBX 宿主桥接", "err"); return; }
+        renderHeaders();
+        renderLocalHeaders();
+        if (typeof api.onEvent === "function") {
+          api.onEvent((method, params) => {
+            if (method !== "ftp/transferProgress" || !params) return;
+            if (params.connectionId && params.connectionId !== state.connectionId) return;
+            const t = state.queue.find((x) => (params.transferId && x.id === params.transferId) || x.status === "running");
+            if (t) {
+              t.pct = params.percent ?? 0;
+              t.written = params.written || 0;
+              t.total = params.total || 0;
+              const elapsedSec = Math.max(0.1, (performance.now() - t.startedAt) / 1000);
+              const speed = t.written / elapsedSec;
+              t.speedText = `${fmtBytes(speed)}/s`;
+              if (!$("queueDrawer").hidden) renderQueue();
+            }
+            const verb = params.direction === "upload" ? "上传" : "下载";
+            setStatus(`${verb}中 ${params.percent ?? 0}% (${fmtBytes(params.written)} / ${fmtBytes(params.total)}) · ${params.path || ""}`);
+          });
+        }
+        const ctx = await resolveHostContext();
+        const onCtx = (nextCtx) => {
+          const nextId = pickConnectionId(nextCtx);
+          if (nextId && nextId !== state.connectionId) connectAndLoad(nextId);
+        };
+        if (typeof api.onContext === "function") api.onContext(onCtx);
+        else if (typeof api.onContextChange === "function") api.onContextChange(onCtx);
+        const connId = pickConnectionId(ctx);
+        if (!connId) {
+          await loadLocalDrives();
+          $("emptyState").hidden = false;
+          $("emptyState").textContent = "未检测到连接上下文，请在 DBX 中打开一个 FTP/FTPS 连接。";
+          setStatus("未检测到连接上下文", "err");
+          return;
+        }
+        await connectAndLoad(connId);
+      }
+      boot();
+    </script>
+  </body>
+</html>

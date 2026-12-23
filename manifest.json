@@ -1,0 +1,239 @@
+{
+  "$schema": "https://raw.githubusercontent.com/t8y2/dbx/main/plugins/manifest.schema.json",
+  "manifest_version": 1,
+  "id": "io.github.wt107.ftp",
+  "name": "FTP / FTPS",
+  "version": "1.0.0",
+  "publisher": "wt107",
+  "description": "Cross-platform dual-pane FTP and FTPS file manager for DBX with auto protocol/encoding detection, caching, local/remote browsing, conflict policy, progress events, operation logs, and batch dispatch.",
+  "icon": "assets/plugin.svg",
+  "permissions": ["host.events"],
+  "engines": {
+    "dbx": ">=0.5.68",
+    "host_api": "^1.0"
+  },
+  "entrypoints": {
+    "backend": {
+      "transport": "stdio-framed",
+      "executable": "bin/dbx-plugin-ftp"
+    },
+    "ui": {
+      "root": "ui",
+      "entry": "ui/index.html"
+    }
+  },
+  "contributions": [
+    {
+      "type": "connection-provider",
+      "id": "io.github.wt107.ftp.connection",
+      "label": "FTP / FTPS Server",
+      "icon": "assets/plugin.svg",
+      "database_type": "ftp",
+      "description": "Connect to FTP or FTPS (Explicit/Implicit TLS) servers with passive mode, NAT IP override, TLS compatibility, and UTF-8/GBK encoding.",
+      "fields": [
+        {
+          "key": "display_name",
+          "label": "Connection name",
+          "type": "text",
+          "default": "FTP Server",
+          "binding": "name",
+          "required": true
+        },
+        {
+          "key": "protocol",
+          "label": "Protocol",
+          "type": "select",
+          "default": "auto",
+          "binding": "config",
+          "required": true,
+          "description": "Auto-detects FTPS/FTP on first connect and caches the result for this host:port.",
+          "options": [
+            { "label": "Auto detect (Recommended)", "value": "auto" },
+            { "label": "FTPS (Explicit TLS, port 21)", "value": "ftps-explicit" },
+            { "label": "FTPS (Implicit TLS, port 990)", "value": "ftps-implicit" },
+            { "label": "FTP (Plain, port 21)", "value": "ftp" }
+          ]
+        },
+        {
+          "key": "host",
+          "label": "Host",
+          "type": "text",
+          "default": "127.0.0.1",
+          "binding": "host",
+          "required": true,
+          "placeholder": "ftp.example.com or 192.168.1.10"
+        },
+        {
+          "key": "port",
+          "label": "Port",
+          "type": "number",
+          "default": 21,
+          "binding": "port",
+          "required": true,
+          "description": "Default: 21 for FTP / Explicit FTPS, 990 for Implicit FTPS."
+        },
+        {
+          "key": "anonymous",
+          "label": "Anonymous login",
+          "type": "boolean",
+          "default": false,
+          "binding": "config"
+        },
+        {
+          "key": "username",
+          "label": "Username",
+          "type": "text",
+          "binding": "username",
+          "placeholder": "ftpuser",
+          "visible_when": { "field": "anonymous", "one_of": [false] },
+          "required_when": { "field": "anonymous", "one_of": [false] }
+        },
+        {
+          "key": "password",
+          "label": "Password",
+          "type": "password",
+          "binding": "password",
+          "visible_when": { "field": "anonymous", "one_of": [false] }
+        },
+        {
+          "key": "remote_dir",
+          "label": "Initial remote directory",
+          "type": "text",
+          "default": "",
+          "binding": "config",
+          "placeholder": "Leave blank to use server PWD"
+        },
+        {
+          "key": "encoding",
+          "label": "Filename encoding",
+          "type": "select",
+          "default": "utf-8",
+          "binding": "config",
+          "options": [
+            { "label": "UTF-8", "value": "utf-8" },
+            { "label": "GBK (Chinese Windows/IIS)", "value": "gbk" },
+            { "label": "GB18030", "value": "gb18030" }
+          ]
+        },
+        {
+          "key": "disable_mlsd",
+          "label": "Disable MLSD (force LIST)",
+          "type": "boolean",
+          "default": true,
+          "binding": "config",
+          "description": "Default ON for maximum compatibility with Windows IIS / Serv-U / legacy FTP servers that return 500 on MLSD."
+        },
+        {
+          "key": "ignore_pasv_ip",
+          "label": "Ignore PASV IP (use host)",
+          "type": "boolean",
+          "default": false,
+          "binding": "config",
+          "description": "Use the control connection host IP for passive (PASV) data connections behind NAT."
+        },
+        {
+          "key": "disable_epsv",
+          "label": "Disable EPSV (force PASV)",
+          "type": "boolean",
+          "default": true,
+          "binding": "config",
+          "description": "Default ON for maximum compatibility with legacy IIS / firewall devices that reject EPSV with 500."
+        },
+        {
+          "key": "tls_skip_verify",
+          "label": "Allow self-signed certificate",
+          "type": "boolean",
+          "default": false,
+          "binding": "config",
+          "description": "Only enable for trusted intranet FTPS servers using self-signed certificates.",
+          "visible_when": { "field": "protocol", "one_of": ["auto", "ftps-explicit", "ftps-implicit"] }
+        },
+        {
+          "key": "tls_min_version",
+          "label": "Minimum TLS version",
+          "type": "select",
+          "default": "1.2",
+          "binding": "config",
+          "options": [
+            { "label": "TLS 1.2 (Recommended)", "value": "1.2" },
+            { "label": "TLS 1.1 (Legacy)", "value": "1.1" },
+            { "label": "TLS 1.0 (Legacy)", "value": "1.0" }
+          ],
+          "visible_when": { "field": "protocol", "one_of": ["auto", "ftps-explicit", "ftps-implicit"] }
+        },
+        {
+          "key": "connect_timeout_secs",
+          "label": "Timeout (seconds)",
+          "type": "number",
+          "default": 20,
+          "binding": "config"
+        }
+      ],
+      "workbench": "io.github.wt107.ftp.workbench",
+      "capabilities": ["test", "connect", "disconnect"]
+    },
+    {
+      "type": "workbench",
+      "id": "io.github.wt107.ftp.workbench",
+      "label": "FTP / FTPS File Manager",
+      "description": "Browse, upload, download, rename, delete, and preview remote files over FTP or FTPS.",
+      "icon": "assets/plugin.svg"
+    }
+  ],
+  "localizations": {
+    "zh-CN": {
+      "name": "FTP / FTPS",
+      "description": "跨平台 FTP 与 FTPS（显式/隐式 TLS）远程文件管理插件。",
+      "contributions": {
+        "io.github.wt107.ftp.connection": {
+          "label": "FTP / FTPS 服务器",
+          "description": "支持 FTP 与 FTPS（显式/隐式 TLS），内置被动模式、NAT IP 覆盖、自签名证书兼容和 UTF-8/GBK 编码。",
+          "fields": {
+            "display_name": { "label": "连接名称" },
+            "protocol": {
+              "label": "协议模式",
+              "description": "默认自动识别 FTPS/FTP，首次识别后缓存记住，后续直连。",
+              "options": {
+                "auto": "自动识别（推荐）",
+                "ftps-explicit": "FTPS（显式 TLS，端口 21）",
+                "ftps-implicit": "FTPS（隐式 TLS，端口 990）",
+                "ftp": "FTP（明文，端口 21）"
+              }
+            },
+            "host": { "label": "主机地址", "placeholder": "ftp.example.com 或 192.168.1.10" },
+            "port": { "label": "端口", "description": "默认：FTP/显式 FTPS 为 21，隐式 FTPS 为 990。" },
+            "anonymous": { "label": "匿名登录" },
+            "username": { "label": "用户名" },
+            "password": { "label": "密码" },
+            "remote_dir": { "label": "初始目录", "placeholder": "留空自动使用服务器主目录 (PWD)" },
+            "encoding": {
+              "label": "文件名编码",
+              "options": {
+                "utf-8": "UTF-8",
+                "gbk": "GBK（Windows/IIS 中文常见）",
+                "gb18030": "GB18030"
+              }
+            },
+            "disable_mlsd": { "label": "禁用 MLSD（强制使用 LIST）", "description": "若服务器支持 MLSD 但返回空列表，请开启此项（常见于 Windows IIS/Serv-U）。" },
+            "ignore_pasv_ip": { "label": "忽略 PASV 返回 IP（使用主机地址）", "description": "解决 NAT/双网卡环境下被动模式列目录超时。" },
+            "disable_epsv": { "label": "禁用 EPSV（强制 PASV）", "description": "兼容不支持 EPSV 的老旧 IIS/防火墙。" },
+            "tls_skip_verify": { "label": "信任自签名证书", "description": "仅在可信内网使用自签名证书时开启。" },
+            "tls_min_version": {
+              "label": "最低 TLS 版本",
+              "options": {
+                "1.2": "TLS 1.2（推荐）",
+                "1.1": "TLS 1.1（兼容旧设备）",
+                "1.0": "TLS 1.0（兼容旧设备）"
+              }
+            },
+            "connect_timeout_secs": { "label": "连接超时（秒）" }
+          }
+        },
+        "io.github.wt107.ftp.workbench": {
+          "label": "FTP / FTPS 文件管理",
+          "description": "通过 FTP / FTPS 浏览、上传、下载、重命名、删除及预览远程文件。"
+        }
+      }
+    }
+  }
+}
